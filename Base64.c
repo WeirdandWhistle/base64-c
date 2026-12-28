@@ -3,29 +3,27 @@
 #include <time.h>
 #include <string.h>
 #include "Base64.h"
+#include <limits.h>
 
 unsigned char bitGroupFromChar(char encoded, int varient){
-    if(!(42 < encoded || encoded < 123)) return 255;
-    unsigned char c = encoded;
+    unsigned char c = (unsigned char)encoded;
     
     // uppercase letters
     if(64 < c && c < 91) return c - 65;
-    // lowercase kettes
+    // lowercase letters
     if(96 < c && c < 123) return (c - 97) + 26;
     // numbers
     if(47 < c && c < 58) return (c - 48) + 52;
     // extra
     if(varient == VARIENT_BASE64_NORMAL || varient == VARIENT_BASE64_EITHER){
-        if(c == '+') return 62; // '+'
-        if(c == '/') return 63; // '/'
+        if(c == '+') return 62;
+        if(c == '/') return 63;
     } else if(varient == VARIENT_BASE64_URL){
         if(c == '-') return 62;
         if(c == '_') return 63;
-    } else {
-        printf("unknown base64 varient\n");
     }
-    
-    if(c == '=') return -2;
+
+    if(c == '=') return 254;
 
     return 255;
 }
@@ -47,13 +45,17 @@ char charFrom6BitGroup(unsigned char bits, int varient){
 }
 
 int get_base64_length_from_bin(unsigned long long* base64_length, unsigned long long bin_length, int padding){
-    unsigned long long temp = (bin_length / 3) * 4; 
-    if(bin_length % 3 != 0){
-        if(padding) temp += 4;
-        else {
-            if(bin_length % 3 == 1) temp += 2;
-            if(bin_length % 3 == 2) temp += 3;
-        }
+    if(base64_length == NULL) return 1;
+    *base64_length = 0;
+
+    unsigned long long fullGroups = bin_length / 3;
+    if(fullGroups > ULLONG_MAX / 4) return 1;
+    unsigned long long temp = fullGroups * 4;
+    unsigned long long remainder = bin_length % 3;
+    if(remainder != 0){
+        unsigned long long extra = padding ? 4 : (remainder == 1 ? 2 : 3);
+        if(temp > ULLONG_MAX - extra) return 1;
+        temp += extra;
     }
     *base64_length = temp;
     return 0;
@@ -61,124 +63,100 @@ int get_base64_length_from_bin(unsigned long long* base64_length, unsigned long 
 
 int encodedStringLength(unsigned long long* outLength, char* chars, unsigned long long length){
     if(outLength == NULL) return 1;
+    *outLength = 0;
+    if(chars == NULL && length != 0) return 1;
+
     unsigned long long runningLength = 0;
     for(unsigned long long i = 0; i < length; i++){
-        if(bitGroupFromChar(chars[i], VARIENT_BASE64_EITHER) < 64) runningLength++;
+        if(chars[i] == '=') continue;
+        unsigned char value = bitGroupFromChar(chars[i], VARIENT_BASE64_EITHER);
+        if(value < 64) runningLength++;
     }
     *outLength = runningLength;
     return 0;
 }
 
 int get_bin_length_from_base64(unsigned long long* bin_length, char* base64, unsigned long long base64_length){
-    encodedStringLength(&base64_length, base64, base64_length);
-    // printf("base64 string len: %lld\n", base64_length);
-    unsigned long long temp = (base64_length / 4);
-    temp *= 3;
-    if(base64_length % 4 == 0){
+    if(bin_length == NULL) return 1;
+    *bin_length = 0;
+
+    unsigned long long encodedLength = 0;
+    if(encodedStringLength(&encodedLength, base64, base64_length)) return 1;
+    if(encodedLength == 0){
+        *bin_length = 0;
+        return 0;
+    }
+
+    unsigned long long groups = encodedLength / 4;
+    if(groups > ULLONG_MAX / 3) return 1;
+    unsigned long long temp = groups * 3;
+    unsigned long long remainder = encodedLength % 4;
+    if(remainder == 0){
         *bin_length = temp;
         return 0;
     }
-    if(base64_length % 4 == 2) temp += 1;
-    else if(base64_length % 4 == 3) temp += 2;
-    else return 1;
+    if(remainder == 1) return 1;
+    if(remainder == 2) {
+        if(temp > ULLONG_MAX - 1) return 1;
+        temp += 1;
+    } else {
+        if(temp > ULLONG_MAX - 2) return 1;
+        temp += 2;
+    }
+
     *bin_length = temp;
     return 0;
 }
 
-int decodeSmart(unsigned char* out, char* chars, unsigned long long length, int automaticPadding, int enforeAcceptedAlphabet, int logging, int varient){
-    unsigned long long stringLength = 0;
-    if(encodedStringLength(&stringLength, chars, length)){
-        if(logging) printf("Finding string length failed for some reason...\n");
-        return 1;
-    }
-    unsigned long long fullGroups = stringLength / 4;
+int decodeSmart(unsigned char* out, char* chars, unsigned long long length, int automaticPadding, int enforceAcceptedAlphabet, int logging, int varient){
+    (void)automaticPadding;
+    (void)logging;
 
-    int isPadding = 0;
-    if(!automaticPadding){
-        if(chars[length-1] == '=') isPadding = 1;
-        if(isPadding && chars[length-2] == '=') isPadding = 2;
+    if(out == NULL || chars == NULL) return 1;
+    if(varient != VARIENT_BASE64_NORMAL && varient != VARIENT_BASE64_URL && varient != VARIENT_BASE64_EITHER) return 1;
 
-        if(isPadding) fullGroups -= 1;
-    }
-    
+    unsigned long long outPos = 0;
+    unsigned long long i = 0;
 
-    if(fullGroups * 4 != length) {
-        if(!automaticPadding){
-            if(logging) printf("Base 64 decoding failed! Padding is wrong! Not a multible of 4.\n");
-            return 1;
-        }   
-    }
+    while(i < length){
+        unsigned char group[4] = {0};
+        int count = 0;
+        int sawPadding = 0;
 
-    unsigned long long charsRead = 0;
-
-    // printf("fullGroup: %lld, stringLen: %lld\n",fullGroups, stringLength);
-
-    unsigned char bitGroups[4] = {0};
-    unsigned long long readOffset = 0;
-    for(unsigned long long i = 0; i < fullGroups; i++){
-        for(int j = 0; j < 4; j++){
-            bitGroups[j] = bitGroupFromChar(chars[i*4 + j + readOffset], varient);
-            if(bitGroups[j] == 255) {
-                if(enforeAcceptedAlphabet) {
-                    if(logging) printf("Base64 decoding failed! Char not in alphabet!\n");
-                    return 1;
-                }
-                j--;
-                readOffset++;
-            }
-        }
-        charsRead += 4;
-
-        out[i*3 + 0] = ((bitGroups[0] << 2) & 0xFC) | ((bitGroups[1] >> 4) & 0x03);
-        out[i*3 + 1] = ((bitGroups[1] << 4) & 0xF0) | ((bitGroups[2] >> 2) & 0x0F);
-        out[i*3 + 2] = ((bitGroups[2] << 6) & 0xC0) | ((bitGroups[3]) & 0x3F);
-    }
-    if(charsRead != stringLength){
-        if(charsRead > stringLength){
-            if(logging) printf("Read more chars than in the base64 string. shouldn't be possible.\n");
-            return 1;
-        }
-        int difRead = stringLength - charsRead; 
-        if(difRead != 2 && difRead != 3){
-            if(logging) printf("Read %d chars under the string length. This shouldn't happen. charsRead: %lld, stringLength: %lld, fullGroups: %lld\n", difRead, charsRead, stringLength, fullGroups);
-            return 1;
-        }
-        if(difRead == 2) isPadding = 2;
-        if(difRead == 3) isPadding = 1;
-    }
-
-    if(isPadding){
-        if(isPadding == 2){
-            for(int i = 0; i < 2; i++){
-                bitGroups[i] = bitGroupFromChar(chars[fullGroups*4 + i + readOffset], varient);
-                if(bitGroups[i] == 255) {
-                    if(enforeAcceptedAlphabet) {
-                        if(logging) printf("Base64 decoding failed! Char not in alphabet!\n");
-                        return 1;
-                    }
-                    i--;
-                    readOffset++;
-                }
-            }
-            
-            out[fullGroups*3 + 0] = ((bitGroups[0] << 2) & 0xFC) | ((bitGroups[1] >> 4) & 0x03);
-        } else if(isPadding == 1){
-            for(int i = 0; i < 3; i++){
-                bitGroups[i] = bitGroupFromChar(chars[fullGroups*4 + i + readOffset], varient);
-                if(bitGroups[i] == 255) {
-                    if(enforeAcceptedAlphabet) {
-                        if(logging) printf("Base64 decoding failed! Char not in alphabet!\n");
-                        return 1;
-                    }
-                    i--;
-                    readOffset++;
-                }
+        while(i < length && count < 4){
+            char c = chars[i++];
+            if(c == '='){
+                sawPadding = 1;
+                break;
             }
 
-            out[fullGroups*3 + 0] = ((bitGroups[0] << 2) & 0xFC) | ((bitGroups[1] >> 4) & 0x03);
-            out[fullGroups*3 + 1] = ((bitGroups[1] << 4) & 0xF0) | ((bitGroups[2] >> 2) & 0x0F);
+            unsigned char value = bitGroupFromChar(c, varient);
+            if(value < 64){
+                group[count++] = value;
+            } else if(value == 255 && enforceAcceptedAlphabet){
+                return 1;
+            }
         }
+
+        if(count == 0){
+            if(sawPadding) break;
+            continue;
+        }
+        if(count == 1) return 1;
+
+        if(count >= 2){
+            out[outPos++] = (unsigned char)(((group[0] << 2) & 0xFC) | ((group[1] >> 4) & 0x03));
+        }
+        if(count >= 3){
+            out[outPos++] = (unsigned char)(((group[1] << 4) & 0xF0) | ((group[2] >> 2) & 0x0F));
+        }
+        if(count == 4){
+            out[outPos++] = (unsigned char)(((group[2] << 6) & 0xC0) | (group[3] & 0x3F));
+        }
+
+        if(sawPadding) break;
     }
+
     return 0;
 }
 
@@ -187,47 +165,52 @@ int base642bin(unsigned char* bin, char* base64, unsigned long long base64_lengt
 }
 
 int bin2base64(char* base64, unsigned char* bin, unsigned long long bin_length, int doPadding, int varient){
+    if(base64 == NULL || (bin == NULL && bin_length != 0)) return 1;
+    if(varient != VARIENT_BASE64_NORMAL && varient != VARIENT_BASE64_URL && varient != VARIENT_BASE64_EITHER) return 1;
 
-    int fullGroups = bin_length / 3;
+    unsigned long long fullGroups = bin_length / 3;
+    if(fullGroups > ULLONG_MAX / 4) return 1;
+    unsigned long long temp = fullGroups * 4;
+    unsigned long long extra;
+    for(unsigned long long i = 0; i < fullGroups; i++){
+        unsigned char b0 = bin[i*3 + 0];
+        unsigned char b1 = bin[i*3 + 1];
+        unsigned char b2 = bin[i*3 + 2];
 
-    for(int i = 0; i < fullGroups; i++){
-        unsigned char bitsGroup[4] = {};
-        // 0x3F = 0011 1111
-        bitsGroup[0] = (bin[i*3 + 0] >> 2) & 0x3F; 
-        bitsGroup[1] = ((bin[i*3 + 0] << 4) | (bin[i*3 + 1] >> 4)) & 0x3F;
-        bitsGroup[2] = ((bin[i*3 + 1] << 2) | (bin[i*3 + 2] >> 6)) & 0x3F;
-        bitsGroup[3] = (bin[i*3 + 2]) & 0x3F;
-
-        for(int j = 0; j < 4; j++){
-            base64[i*4 + j] = charFrom6BitGroup(bitsGroup[j], varient);
-        }
+        base64[i*4 + 0] = charFrom6BitGroup((b0 >> 2) & 0x3F, varient);
+        base64[i*4 + 1] = charFrom6BitGroup(((b0 << 4) | (b1 >> 4)) & 0x3F, varient);
+        base64[i*4 + 2] = charFrom6BitGroup(((b1 << 2) | (b2 >> 6)) & 0x3F, varient);
+        base64[i*4 + 3] = charFrom6BitGroup(b2 & 0x3F, varient);
     }
-    // 1 of 3 cases:
-    // 1. no padding
-    // 2. 1 char => 2 padding blocks
-    // 3. 2 char => 1 padding block
-    int extraBytes = bin_length - (fullGroups * 3);
-    // printf("# of extra bytes: %d\n",extraBytes);
-    if(extraBytes == 0){
 
-    } else if(extraBytes == 1){
-        base64[fullGroups*4 + 0] = charFrom6BitGroup((bin[bin_length - 1] >> 2) & 0x3F, varient);
-        base64[fullGroups*4 + 1] = charFrom6BitGroup(((bin[bin_length - 1] << 4)) & 0x3F, varient);
+    extra = bin_length - (fullGroups * 3);
+    for(unsigned long long i = 0; i < fullGroups; i++){
+        unsigned char b0 = bin[i*3 + 0];
+        unsigned char b1 = bin[i*3 + 1];
+        unsigned char b2 = bin[i*3 + 2];
+
+        base64[i*4 + 0] = charFrom6BitGroup((b0 >> 2) & 0x3F, varient);
+        base64[i*4 + 1] = charFrom6BitGroup(((b0 << 4) | (b1 >> 4)) & 0x3F, varient);
+        base64[i*4 + 2] = charFrom6BitGroup(((b1 << 2) | (b2 >> 6)) & 0x3F, varient);
+        base64[i*4 + 3] = charFrom6BitGroup(b2 & 0x3F, varient);
+    }
+
+    extra = bin_length - (fullGroups * 3);
+    if(extra == 1){
+        unsigned char b0 = bin[bin_length - 1];
+        base64[fullGroups*4 + 0] = charFrom6BitGroup((b0 >> 2) & 0x3F, varient);
+        base64[fullGroups*4 + 1] = charFrom6BitGroup((b0 << 4) & 0x3F, varient);
         if(doPadding){
             base64[fullGroups*4 + 2] = '=';
             base64[fullGroups*4 + 3] = '=';
         }
-        
-    } else if(extraBytes == 2){
-        base64[fullGroups*4 + 0] = charFrom6BitGroup((bin[bin_length - 2] >> 2) & 0x3F, varient);
-        base64[fullGroups*4 + 1] = charFrom6BitGroup(((bin[bin_length - 2] << 4) | (bin[bin_length - 1] >> 4)) & 0x3F, varient);
-        base64[fullGroups*4 + 2] = charFrom6BitGroup(((bin[bin_length - 1] << 2)) & 0x3F, varient);
-        if(doPadding){
-            base64[fullGroups*4 + 3] = '=';
-        }
-    } else {
-        printf("Cap'in we have a problem.\n");
-        return 1;
+    } else if(extra == 2){
+        unsigned char b0 = bin[bin_length - 2];
+        unsigned char b1 = bin[bin_length - 1];
+        base64[fullGroups*4 + 0] = charFrom6BitGroup((b0 >> 2) & 0x3F, varient);
+        base64[fullGroups*4 + 1] = charFrom6BitGroup(((b0 << 4) | (b1 >> 4)) & 0x3F, varient);
+        base64[fullGroups*4 + 2] = charFrom6BitGroup((b1 << 2) & 0x3F, varient);
+        if(doPadding) base64[fullGroups*4 + 3] = '=';
     }
 
     return 0;
@@ -328,11 +311,13 @@ int test(){
         srand(time(NULL));
         unsigned long long length = (rand() % 100) + 50;
         unsigned char* arr = malloc(length);
+        unsigned char* arrCheck = NULL;
+        char* charArr = NULL;
         
         unsigned long long charArrLength = -1;
         get_base64_length_from_bin(&charArrLength, length, 1);
-        char* charArr = malloc(charArrLength+1);
-        charArr[charArrLength] = 0;
+        charArr = malloc(charArrLength+1);
+        if(charArr != NULL) charArr[charArrLength] = 0;
         if(arr == NULL) goto exit_if;
         if(charArr == NULL) goto exit_if;
         
@@ -354,7 +339,7 @@ int test(){
         if(arrCheckLength != length) {
             printf("OOOHHHHHH.... thats such a simple fix! len: %lld; arrCheckLength: %lld \n", length, arrCheckLength);
         }
-        unsigned char* arrCheck = malloc(arrCheckLength);
+        arrCheck = malloc(arrCheckLength);
         if(arrCheck == NULL) goto exit_if;
 
         base642bin(arrCheck, charArr, charArrLength, VARIENT_BASE64_NORMAL);
@@ -382,6 +367,7 @@ int test(){
         exit_if:
         free(arr);
         free(charArr);
+        free(arrCheck);
 
     }
     if(!bad){
