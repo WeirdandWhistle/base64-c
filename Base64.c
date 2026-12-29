@@ -1,30 +1,7 @@
 #include <stdio.h>
-#include <stdlib.h>
-#include <time.h>
 #include <string.h>
 #include "Base64.h"
-#include <limits.h>
 
-unsigned char char_to_bits(char encoded, int variant){
-    unsigned char c = (unsigned char)encoded;
-    
-    // uppercase letters
-    if(64 < c && c < 91) return c - 65;
-    // lowercase letters
-    if(96 < c && c < 123) return (c - 97) + 26;
-    // numbers
-    if(47 < c && c < 58) return (c - 48) + 52;
-    // extra
-    if(variant == B64_ORIGINAL || variant == B64_ORIGINAL_NO_PADDING){
-        if(c == '+') return 62;
-        if(c == '/') return 63;
-    } else if(variant == B64_URLSAFE || variant == B64_URLSAFE_NO_PADDING){
-        if(c == '-') return 62;
-        if(c == '_') return 63;
-    }
-    printf("unknown %02x\n", encoded);
-    return 255;
-}    
 char bits_to_char(unsigned char bits, int variant){
     static const char arr[62] = {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
     if(bits > 63) return 0;
@@ -43,7 +20,7 @@ char bits_to_char(unsigned char bits, int variant){
 
 static const unsigned char and_bits = 0b00111111;
 // attempts to write trailing null. b64_len MAY be null. b64_len is strlen(b64) so DOES NOT include trailing null.
-int bin2base64(char* const b64, const size_t b64_maxlen, const unsigned char* const bin, const size_t bin_len, size_t* b64_len, int variant){
+int bin2base64(char* const b64, const size_t b64_maxlen, const unsigned char* const bin, const size_t bin_len, size_t* b64_len, const int variant){
     if(b64 == NULL || b64_maxlen == 0) return 1;
     if(bin == NULL || bin_len == 0) return 1;
    
@@ -104,6 +81,72 @@ int bin2base64(char* const b64, const size_t b64_maxlen, const unsigned char* co
 
     return 0;
 }
+unsigned char char_to_bits(char encoded, int variant){
+    unsigned char c = (unsigned char)encoded;
+    
+    // uppercase letters
+    if(64 < c && c < 91) return c - 65;
+    // lowercase letters
+    if(96 < c && c < 123) return (c - 97) + 26;
+    // numbers
+    if(47 < c && c < 58) return (c - 48) + 52;
+    // extra
+    if(variant == B64_ORIGINAL || variant == B64_ORIGINAL_NO_PADDING){
+        if(c == '+') return 62;
+        if(c == '/') return 63;
+    } else if(variant == B64_URLSAFE || variant == B64_URLSAFE_NO_PADDING){
+        if(c == '-') return 62;
+        if(c == '_') return 63;
+    }
+    // printf("unknown %02x\n", encoded);
+    return 255;
+} 
+// does not expect trailing null. if set ignores out of alphebet chars
+int base642bin(unsigned char* const bin, const size_t bin_maxlen, const char* const b64, const size_t b64_len, size_t* bin_len, const int ignore, const int variant){
+    if(bin == NULL || bin_maxlen == 0) return 1;
+    if(b64 == NULL || b64_len == 0) return 1;
+
+    unsigned char current_block[4] = {0};
+    int current_block_index = 0;
+
+    size_t bytes_written = 0;
+
+    for(size_t i = 0; i < b64_len; i++){
+        unsigned char bits = char_to_bits(b64[i], variant);
+        if(bits != 255){
+            current_block[current_block_index] = bits;
+            current_block_index++;
+        } else if(bits == 255 && !ignore){
+            if(b64[i] == '=' && variant != B64_ORIGINAL && B64_URLSAFE) return 1;
+        }
+        if(current_block_index > 3){
+            if(bytes_written + 3 > bin_maxlen) return 1;
+            bin[bytes_written+0] = (current_block[0] << 2) | (current_block[1] >> 4);
+            bin[bytes_written+1] = (current_block[1] << 4) | (current_block[2] >> 2);
+            bin[bytes_written+2] = (current_block[2] << 6) | (current_block[3] >> 0);
+            bytes_written += 3;
+            current_block_index = 0;
+        }
+    }
+    if(current_block_index){
+        int chars_left = current_block_index;
+        if(chars_left == 2){ // two left
+            if(bytes_written + 1 > bin_maxlen) {return 1;}
+            bin[bytes_written+0] = (current_block[0] << 2) | (current_block[1] >> 4);
+            bytes_written += 1;
+        } else if(chars_left == 3){
+            if(bytes_written + 2 > bin_maxlen) return 1;
+            bin[bytes_written+0] = (current_block[0] << 2) | (current_block[1] >> 4);
+            bin[bytes_written+1] = (current_block[1] << 4) | (current_block[2] >> 2);
+            bytes_written += 2;
+        }
+    }
+    if(bin_len != NULL) *bin_len = bytes_written;
+    if(bytes_written + 1 < bin_maxlen) bin[bytes_written+0] = 0;
+
+    return 0;
+}
+
 
 int test(){
 
@@ -121,6 +164,14 @@ int test(){
     TEST_ENCODE("d29vb29vb29vb29vb29vb29vb29vb29vbyE", b64, "woooooooooooooooooooooooo!", len, 35, B64_ORIGINAL_NO_PADDING);
     TEST_ENCODE("Y3liZXJjaGVmMQ", b64, "cyberchef1", len, 14, B64_ORIGINAL_NO_PADDING);
     if(bin2base64(b64, 7, (unsigned char*)"abcd", 4, NULL, B64_ORIGINAL) == 0) {printf("nope\n"); return 1;} printf("Test #%d passed.\n", test_num); test_num++;
+
+ // TEST_DECODE(should_be_bin, dest_buf, feed_b64, len_dest, should_be_len, should_ignore, variant)
+    TEST_DECODE("abc", b64, "YWJj", len, 3, 0, B64_ORIGINAL);
+    TEST_DECODE("abcd", b64, "YWJjZA==", len, 4, 0, B64_ORIGINAL);
+    TEST_DECODE("/", b64, "Lw", len, 1, 1, B64_ORIGINAL_NO_PADDING);
+    TEST_DECODE("qwertyuiop[]asdfghjkl;'zxcvbnm,.", b64, "cXdlcnR5\t\n\r\nd WlvcFtdYXNk Z\nm\n\t\0doamtsOyd6eGN2Ym5 tLC 4=", len, 32, 1, B64_ORIGINAL);
+    TEST_DECODE("cyberchef1", b64, "Y3liZXJjaGVmMQ==", len, 10, 1, B64_ORIGINAL);
+    TEST_DECODE("IN MY CITY?!?!", b64, "S U4 gTVkg Q0lU WT8hP yE=", len, 14, 1, B64_ORIGINAL);
 
     return 0;
 }

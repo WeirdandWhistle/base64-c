@@ -1,6 +1,6 @@
 CC=gcc
 TARGET=main
-CFLAGS=-Wall -Wextra
+CFLAGS=-Wall -Wextra -fsanitize=address
 
 CFILES=$(shell (find -name '*.c'))
 OFILES=$(subst .c,.o,$(CFILES))
@@ -12,7 +12,7 @@ $(TARGET) : $(OFILES)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 clean :
-	rm $(OFILES) $(TARGET)
+	rm -f $(OFILES) $(TARGET)
 
-test: $(TARGET)
+test: clean $(TARGET)
 	./$(TARGET) test
