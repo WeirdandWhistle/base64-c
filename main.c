@@ -1,6 +1,9 @@
 #include <stdio.h>
-#include "Base64.h"
+// #include "Base64.h"
 #include <string.h>
+
+#define BASE64_CODE
+#include "base64_amlg.h"
 
 
 int main(int argc, char* argv[]){

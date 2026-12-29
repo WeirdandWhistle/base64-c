@@ -105,6 +105,7 @@ unsigned char char_to_bits(char encoded, int variant){
 int base642bin(unsigned char* const bin, const size_t bin_maxlen, const char* const b64, const size_t b64_len, size_t* bin_len, const int ignore, const int variant){
     if(bin == NULL || bin_maxlen == 0) return 1;
     if(b64 == NULL || b64_len == 0) return 1;
+    if(variant != B64_ORIGINAL && variant != B64_ORIGINAL_NO_PADDING && variant != B64_URLSAFE && variant != B64_URLSAFE_NO_PADDING) return 1;
 
     unsigned char current_block[4] = {0};
     int current_block_index = 0;

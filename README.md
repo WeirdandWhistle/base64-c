@@ -3,36 +3,33 @@ Variouse Base64 Funcition including encoding/decoding in c. And also maybe HEX.
 
 # How To use:
 Just copy the source code into your project.  
- - `Base64.c`
- - `Base64.h`
+ - `base64_amlg.h`
    
 Or if you have a libary setup file use 
 
 ```bash
-curl -Z -OLS https://raw.githubusercontent.com/WeirdandWhistle/base64-c/refs/heads/main/Base64.c \
-    https://raw.githubusercontent.com/WeirdandWhistle/base64-c/refs/heads/main/Base64.h \
-```  
+curl -Z -OLS https://raw.githubusercontent.com/WeirdandWhistle/base64-c/refs/heads/main/base64_amlg.c \
+```
+
+> The current checksum is `1ac9e0936b85e945f1c0ca08068d08d8e7c16dc1a550aae2fa30f9417a801632  base64_amlg.h` 
+
 No need for credits or anything. Just use the code.  
 
 ### What's the API?
-You have *4* main functions
+You have *2* main functions
 
-> They all return `int`s that indicate failure. eg 0 = success, 1 = failure. 
+> They all return `int`s that indicate failure. eg 0 = success, 1 = failure.
 
-1. `int bin2base64(char* base64, unsigned char* bin, int bin_length, int doPadding, int varient);` - takes a byte array (`unsigned char* bin`) of `bin_length` and writes the string into (`char* base64`). Adds padding if `doPadding` is true (`if(doPadding != 0)`). 
-2. `int base642bin(unsigned char* bin, char* base64, unsigned long long base64_length, int varient);` - takes a char array encoded in base64 (`char* base64`) of length `base64_length` and writes the bin/binary array into `unsigned char* bin`.  
-3. `int get_base64_length_from_bin(unsigned long long* base64_length, unsigned long long bin_length, int padding);` - take byte array length (`unsigned long long bin_length`) and padding constriants and writes a the string length **WIHTOUT A TRAILING NULL BYTE** into `unsigned long long* base64_length`.
-4. `int get_bin_length_from_base64(unsigned long long* bin_length, char* base64, unsigned long long base64_length);` - takes a string (`char* base64`) with length `unsigned long long base64_length` and writes how big the bin/byte array will be into `unsigned long long* bin_length`.
+You can choose 1 of 4 variants:
+ * `B64_ORIGINAL`
+ * `B64_ORIGINAL_NO_PADDING`
+ * `B64_URLSAFE_NO_PADDING`
+ * `B64_URLSAFE`
 
-for the argument `int varient` found in both the encode and decode functions you can set it to any of the followig:   
-* `VARIENT_BASE64_NORMAL` your normal default base64.
-* `VARIENT_BASE64_URL` changes the alphebet to be both URL and FILESYSTEM safe.
-* `VARIENT_BASE64_FILESAFE` = `VARIENT_BASE64_URL`
-* `VARIENT_BASE64_EITHER` = `VARIENT_BASE64_NORMAL`
-
-> all reference in docs (and code) to strings **DO NOT** inlcude a trailing `NULL` byte. They are ASCII strings NOT C string.
-
-Remember to include the header file to use the functions `#include "Base64.h"`
+1. `int bin2base64(char* const b64, const size_t b64_maxlen, const unsigned char* const bin, const size_t bin_len, size_t* b64_len, const int variant);`
+    You proived an output `char` buffer (`b64`) of max size `b64_max_len`. Input your arbitray binary data (`bin`) of length `bin_size`. The final length of the base64 is stored into `b64_len`, if enough space is left after writing the base64 it will also insert a trailing `\0` byte (`*b64_len == strlen(b64)`).
+2. `int base642bin(unsigned char* const bin, const size_t bin_maxlen, const char* const b64, const size_t b64_len, size_t* bin_len, const int ignore, const int variant);`
+    You provide an ouput byte(`unsigned char`) buffer(`bin`) if max size `bin_maxlen`. Input base64 encoded string(`char[b64_len]`) into `b64` of length `b64_len`(with or without `\0` it's ignored either way). The actual length of the binary data is written into `bin_len`. If ignore is set to `1` then it will ignore bytes not in the base64 alphebet (eg `\n`,`\t`, or ` `), it doesn't always catch malformed base64 meaning you can think of it as `Strict mode` disabled in [CyberChef](https://cyberchef.org).
 
 > The decoder is pretty good. It will handle most things you throw at it and throw away anything that doesn't belong.
 
@@ -40,7 +37,7 @@ Remember to include the header file to use the functions `#include "Base64.h"`
 ```bash
 git clone https://github.com/WeirdandWhistle/base64-c.git --depth 1
 cd base64-c 
-make 
+gcc main.c -o main
 ./main test
 ```
 
@@ -62,5 +59,5 @@ make
     if(c == '+') return 62; // '+'
     if(c == '/') return 63; // '/'
     ```
-2. If you start to dig into how base64 works you can divise a way to never use the padding build into the spec.   
+2. If you start to dig into how base64 works you can divise a way to never use the padding built into the spec.   
     I think its pretty cool that you can make the entire padding system redundent.

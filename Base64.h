@@ -18,7 +18,7 @@
     // does not expect trailing null. if set ignores out of alphebet chars
     int base642bin(unsigned char* const bin, const size_t bin_maxlen, const char* const b64, const size_t b64_len, size_t* bin_len, const int ignore, const int variant);
 
-    #define ENCODED_LENGTH(BIN_LEN, VARIANT) no
+    #define ENCODED_LENGTH(BIN_LEN) ( (((size_t)(BIN_LEN) + 2u) / 3u) * 4u )
 
     #define TEST_ENCODE(should_be_b64, dest_buf, feed_bin, len_dest, should_be_len, variant) if(bin2base64(dest_buf, sizeof(dest_buf), (unsigned char*)(feed_bin), sizeof(feed_bin)-1, &len_dest, variant)) {printf("Test %d FAILED! rc was not 0. %s\n", test_num, feed_bin); return 1;} \
                                                                         else if(strcmp(dest_buf, should_be_b64)){printf("Test %d FAILED! %d | %s != %s\n", test_num, should_be_len, should_be_b64, dest_buf); return 1;}\
