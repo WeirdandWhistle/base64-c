@@ -6,19 +6,29 @@
     #define VARIENT_BASE64_URL 1
     #define VARIENT_BASE64_FILESAFE 1
 
-    // char charFrom6BitGroup(unsigned char bits);
-    // unsigned char bitGroupFromChar(char encoded);
+    #define B64_ORIGINAL 5
+    #define B64_ORIGINAL_NO_PADDING 6
+    #define B64_URLSAFE 7
+    #define B64_URLSAFE_NO_PADDING 8
     
-    int bin2base64(char* base64, unsigned char* bin, unsigned long long bin_length, int doPadding, int varient);
-    int base642bin(unsigned char* bin, char* base64, unsigned long long base64_length, int varient);
+    #define B64_PADDING_CHAR '='
 
+    // attempts to write trailing null. b64_len MAY be null. b64_len is strlen(b64) so DOES NOT include trailing null.
+    int bin2base64(char* const b64, const size_t b64_maxlen, const unsigned char* const bin, const size_t bin_len, size_t* b64_len, const int variant);
+    // does not expect trailing null. if set ignores out of alphebet chars
+    int base642bin(unsigned char* const bin, const size_t bin_maxlen, const char* const b64, const size_t b64_len, size_t* bin_len, const int ignore, const int variant);
 
-    // int decodeStrict(unsigned char* out, char* bytes, unsigned long long length);
+    #define ENCODED_LENGTH(BIN_LEN) ( (((size_t)(BIN_LEN) + 2u) / 3u) * 4u )
 
-    // int encodedStringLength(unsigned long long* outLength, char* chars, unsigned long long length);
+    #define TEST_ENCODE(should_be_b64, dest_buf, feed_bin, len_dest, should_be_len, variant) if(bin2base64(dest_buf, sizeof(dest_buf), (unsigned char*)(feed_bin), sizeof(feed_bin)-1, &len_dest, variant)) {printf("Test %d FAILED! rc was not 0. %s\n", test_num, feed_bin); return 1;} \
+                                                                        else if(strcmp(dest_buf, should_be_b64)){printf("Test %d FAILED! %d | %s != %s\n", test_num, should_be_len, should_be_b64, dest_buf); return 1;}\
+                                                                        else if(len_dest != should_be_len){printf("Test %d FAILED! The lenghts differed %d vs %ld\n", test_num, should_be_len, len_dest); return 1;} \
+                                                                        printf("Test #%d passed.\n", test_num); test_num++;
 
-    int get_base64_length_from_bin(unsigned long long* base64_length, unsigned long long bin_length, int padding);
-    int get_bin_length_from_base64(unsigned long long* bin_length, char* base64, unsigned long long base64_length);
+    #define TEST_DECODE(should_be_bin, dest_buf, feed_b64, len_dest, should_be_len, should_ignore, variant) if(base642bin((unsigned char*)dest_buf, sizeof(dest_buf), feed_b64, sizeof(feed_b64)-1, &len_dest, should_ignore, variant)){printf("Test %d FAILED! rc was not 0. %s\n", test_num, feed_b64); return 1;} \
+                                                                    else if(len_dest != should_be_len){printf("Test %d FAILED! Length mismatch %d != %ld\n", test_num, should_be_len, len_dest); return 1;} \
+                                                                    else if(strcmp(should_be_bin, dest_buf)){printf("Test %d FAILED! '%s' != '%s'\n", test_num, should_be_bin, dest_buf); return 1;} \
+                                                                    printf("Test #%d passed.\n", test_num); test_num++;
 
     // retuns 0 if fine otherwise 1
     int test();
